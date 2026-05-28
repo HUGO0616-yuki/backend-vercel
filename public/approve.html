@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>设备授权</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif;background:#f5f5f5;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.container{max-width:420px;width:100%;margin:0 auto}
+.card{background:#fff;border-radius:16px;padding:32px 24px;box-shadow:0 4px 20px rgba(0,0,0,.08)}
+h1{font-size:22px;color:#1a1a1a;margin-bottom:8px;text-align:center;font-weight:600}
+.subtitle{font-size:14px;color:#999;text-align:center;margin-bottom:24px}
+.info{background:#f8f9fa;border-radius:12px;padding:16px;margin-bottom:20px}
+.info-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;font-size:14px;border-bottom:1px solid #eee}
+.info-item:last-child{border-bottom:none}
+.info-label{color:#666}
+.info-value{color:#1a1a1a;font-weight:500;max-width:180px;word-break:break-all;text-align:right}
+.info-value.short{font-family:monospace;font-size:13px}
+.input-group{margin-bottom:16px}
+label{font-size:14px;color:#333;display:block;margin-bottom:8px;font-weight:500}
+input[type=number]{width:100%;padding:12px 16px;border:2px solid #e0e0e0;border-radius:10px;font-size:16px;text-align:center;outline:none;transition:border-color .2s}
+input[type=number]:focus{border-color:#1976d2}
+.btn{width:100%;padding:14px;border:none;border-radius:10px;font-size:16px;font-weight:600;cursor:pointer;transition:all .2s}
+.btn-primary{background:#1976d2;color:#fff}
+.btn-primary:hover:not(:disabled){background:#1565c0;transform:translateY(-1px);box-shadow:0 4px 12px rgba(25,118,210,.3)}
+.btn-primary:active:not(:disabled){transform:translateY(0)}
+.btn:disabled{background:#e0e0e0;color:#999;cursor:not-allowed}
+.msg{margin-top:16px;padding:14px;border-radius:10px;font-size:14px;text-align:center;display:none}
+.msg-success{display:block;background:#e8f5e9;color:#2e7d32}
+.msg-error{display:block;background:#ffebee;color:#c62828}
+.msg-loading{display:block;background:#e3f2fd;color:#1565c0}
+.spinner{display:inline-block;width:18px;height:18px;border:3px solid #ddd;border-top-color:#1976d2;border-radius:50%;animation:spin .8s linear infinite;margin-right:8px;vertical-align:middle}
+@keyframes spin{to{transform:rotate(360deg)}}
+.hidden{display:none}
+.device-icon{width:48px;height:48px;background:#e3f2fd;border-radius:12px;display:flex;align-items:center;justify-content:center;margin:0 auto 16px;font-size:24px}
+</style>
+</head>
+<body>
+<div class="container">
+<div class="card">
+<div class="device-icon">💻</div>
+<h1>设备授权请求</h1>
+<p class="subtitle">审批设备访问权限</p>
+
+<div id="deviceInfo" class="hidden">
+<div class="info">
+<div class="info-item">
+<span class="info-label">计算机</span>
+<span class="info-value" id="infoName">-</span>
+</div>
+<div class="info-item">
+<span class="info-label">用户</span>
+<span class="info-value" id="infoUser">-</span>
+</div>
+<div class="info-item">
+<span class="info-label">设备ID</span>
+<span class="info-value short" id="infoMid">-</span>
+</div>
+</div>
+
+<div class="input-group">
+<label for="days">授权天数</label>
+<input type="number" id="days" value="30" min="1" max="365">
+</div>
+
+<button id="approveBtn" class="btn btn-primary" onclick="doApprove()">批准授权</button>
+<div id="approveMsg" class="msg"></div>
+</div>
+
+<div id="errorMsg" class="hidden">
+<p style="text-align:center;color:#999;padding:40px 0">
+未找到设备信息<br>
+<span style="font-size:12px">请从通知链接打开此页面</span>
+</p>
+</div>
+</div>
+</div>
+
+<script>
+var API_BASE = '/api';
+
+var params = new URLSearchParams(window.location.search);
+var pendingMid = params.get('mid') || '';
+var pendingName = decodeURIComponent(params.get('name') || '');
+var pendingUser = decodeURIComponent(params.get('user') || '');
+
+if (pendingMid) {
+document.getElementById('deviceInfo').classList.remove('hidden');
+document.getElementById('infoName').textContent = pendingName || 'Unknown';
+document.getElementById('infoUser').textContent = pendingUser || 'Unknown';
+document.getElementById('infoMid').textContent = pendingMid.substring(0, 16) + '...';
+} else {
+document.getElementById('errorMsg').classList.remove('hidden');
+}
+
+function showMsg(type, text) {
+var el = document.getElementById('approveMsg');
+el.className = 'msg msg-' + type;
+el.innerHTML = type === 'loading' ? '<span class="spinner"></span>' + text : text;
+}
+
+async function doApprove() {
+if (!pendingMid) return;
+
+var days = Math.min(Math.max(parseInt(document.getElementById('days').value) || 30, 1), 365);
+var btn = document.getElementById('approveBtn');
+
+btn.disabled = true;
+showMsg('loading', '正在处理...');
+
+try {
+var r = await fetch(API_BASE + '/approve', {
+method: 'POST',
+headers: { 'Content-Type': 'application/json' },
+body: JSON.stringify({
+machine_id: pendingMid,
+days: days,
+admin_key: 'builtin-admin-key-2024'
+})
+});
+
+if (r.ok) {
+showMsg('success', '✓ 已授权 ' + days + ' 天');
+btn.style.display = 'none';
+} else {
+var err = await r.json();
+showMsg('error', '✗ ' + (err.error || '授权失败'));
+btn.disabled = false;
+}
+} catch (e) {
+showMsg('error', '✗ 网络错误');
+btn.disabled = false;
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>System Config</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:-apple-system,"Microsoft YaHei",sans-serif;background:#f0f2f5;min-height:100vh}
+.card{background:#fff;border-radius:8px;padding:20px;margin:16px;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+input[type=password]{width:100%;padding:10px 12px;border:1px solid #d9d9d9;border-radius:6px;font-size:15px;outline:none}
+input[type=password]:focus{border-color:#1976d2}
+input[type=number]{width:80px;padding:6px 8px;border:1px solid #d9d9d9;border-radius:4px;font-size:14px;text-align:center}
+.btn{padding:8px 20px;border:none;border-radius:6px;font-size:14px;cursor:pointer;font-weight:500}
+.btn-primary{background:#1976d2;color:#fff}
+.btn-primary:hover{background:#1565c0}
+.btn-success{background:#4caf50;color:#fff}
+.btn-success:hover{background:#43a047}
+.btn-danger{background:#f44336;color:#fff;font-size:12px;padding:5px 12px}
+.btn-danger:hover{background:#d32f2f}
+.badge{display:inline-block;padding:3px 10px;border-radius:12px;font-size:12px;font-weight:500}
+.badge-pending{background:#fff3e0;color:#e65100}
+.badge-approved{background:#e8f5e9;color:#2e7d32}
+.badge-expired{background:#ffebee;color:#c62828}
+.device-card{border:1px solid #eee;border-radius:8px;padding:16px;margin-bottom:12px}
+.device-card:hover{border-color:#bbb}
+.device-id{font-family:monospace;font-size:15px;font-weight:600;color:#333}
+.device-time{font-size:12px;color:#999;margin-top:4px}
+.device-actions{margin-top:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.header{padding:16px 20px;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.header h1{font-size:17px;color:#333}
+.empty{text-align:center;color:#999;padding:40px 0;font-size:14px}
+.refresh-btn{float:right;font-size:13px;color:#1976d2;cursor:pointer;background:none;border:none}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+let AK=localStorage.getItem('_ak')||'';
+
+function fmt(ts){if(!ts)return'-';var d=new Date(ts);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')}
+
+function badge(status,exp){
+  if(status==='approved'&&exp&&exp>Date.now())return '<span class="badge badge-approved">Authorized</span>';
+  if(status==='approved'&&exp&&exp<=Date.now())return '<span class="badge badge-expired">Expired</span>';
+  if(status==='pending')return '<span class="badge badge-pending">Pending</span>';
+  return '<span class="badge" style="background:#eee;color:#666">'+status+'</span>';
+}
+
+function renderLogin(){
+  document.getElementById('app').innerHTML='<div class="card" style="max-width:360px;margin:80px auto">'+
+    '<h3 style="margin-bottom:16px;text-align:center">System Config</h3>'+
+    '<input type="password" id="pwd" placeholder="Access Key" onkeydown="if(event.key===\'Enter\')doLogin()">'+
+    '<div style="margin-top:14px;text-align:center"><button class="btn btn-primary" onclick="doLogin()">Confirm</button></div></div>';
+}
+
+async function doLogin(){
+  var pwd=document.getElementById('pwd').value.trim();
+  if(!pwd)return;
+  try{
+    var r=await fetch('/api/devices?key='+encodeURIComponent(pwd));
+    if(r.ok){AK=pwd;localStorage.setItem('_ak',pwd);loadDevices()}
+    else{alert('Key invalid')}
+  }catch(e){alert('Network error')}
+}
+
+var _timer=null;
+async function loadDevices(){
+  try{
+    var r=await fetch('/api/devices?key='+encodeURIComponent(AK));
+    if(r.ok){var d=await r.json();renderDashboard(d)}
+    else{AK='';localStorage.removeItem('_ak');renderLogin()}
+  }catch(e){document.querySelector('.refresh-btn')&&(document.querySelector('.refresh-btn').textContent='Retry')}
+}
+
+function renderDashboard(data){
+  var devices=data.devices||[];
+  var auths=data.auths||[];
+  var authMap={};
+  auths.forEach(function(a){authMap[a.machine_id]=a});
+
+  var list='';
+  if(devices.length===0){
+    list='<div class="empty">No device</div>';
+  }else{
+    devices.sort(function(a,b){return (b.request_time||0)-(a.request_time||0)});
+    devices.forEach(function(d){
+      var auth=authMap[d.machine_id];
+      var exp=auth?auth.expire_time:0;
+      var st=auth?(exp>Date.now()?'approved':'expired'):d.status;
+      var mid8=d.machine_id.substring(0,8);
+
+      list+='<div class="device-card">'+
+        '<div class="device-id">'+mid8+'... '+badge(st,exp)+'</div>'+
+        '<div class="device-time">Request: '+fmt(d.request_time)+'</div>'+
+        (auth?'<div class="device-time">Expire: '+fmt(auth.expire_time)+' ('+auth.days+'d)</div>':'')+
+
+        (d.status==='pending'?'<div class="device-actions">'+
+          '<input type="number" id="days_'+mid8+'" value="30" min="1" max="365"> days '+
+          '<button class="btn btn-success" onclick="approveDevice(\''+d.machine_id+'\')">Approve</button>'+
+          '</div>':'')+
+
+        (auth&&exp>Date.now()?'<div class="device-actions">'+
+          '<button class="btn btn-danger" onclick="revokeDevice(\''+d.machine_id+'\')">Revoke</button>'+
+          '</div>':'')+
+
+        '</div>';
+    });
+  }
+
+  document.getElementById('app').innerHTML=
+    '<div class="header"><h1>Device Management<button class="refresh-btn" onclick="loadDevices()">Refresh</button></h1></div>'+
+    '<div class="card">'+list+'</div>';
+
+  if(_timer)clearTimeout(_timer);
+  _timer=setTimeout(loadDevices,15000);
+}
+
+async function approveDevice(mid){
+  var mid8=mid.substring(0,8);
+  var el=document.getElementById('days_'+mid8);
+  var days=el?parseInt(el.value)||30:30;
+  try{
+    var r=await fetch('/api/approve',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({machine_id:mid,days:days,admin_key:AK})});
+    if(r.ok){loadDevices()}else{alert('Failed')}
+  }catch(e){alert('Network error')}
+}
+
+async function revokeDevice(mid){
+  if(!confirm('Confirm revoke?'))return;
+  try{
+    var r=await fetch('/api/revoke',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({machine_id:mid,admin_key:AK})});
+    if(r.ok){loadDevices()}else{alert('Failed')}
+  }catch(e){alert('Network error')}
+}
+
+AK?loadDevices():renderLogin();
+</script>
+</body>
+</html>
