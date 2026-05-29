@@ -1,0 +1,20 @@
+{
+  "version": "1.0.0",
+  "buildDate": "2026-05-29",
+  "features": {
+    "mobileApprove": true,
+    "builtinAuthKey": true,
+    "adminPanel": true
+  },
+  "files": {
+    "api": "api/approve.js (updated)",
+    "pages": "public/approve.html, public/admin.html"
+  },
+  "endpoints": {
+    "approve": "/api/approve",
+    "check": "/api/check",
+    "devices": "/api/devices",
+    "request": "/api/request",
+    "revoke": "/api/revoke"
+  }
+}
